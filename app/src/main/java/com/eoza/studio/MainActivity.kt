@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class AudioTake(val file: File) {
+data class AudioTake(val file: File) {
     val name: String get() = file.nameWithoutExtension
     val sizeLabel: String get() = String.format(Locale.getDefault(), "%.1f MB", file.length() / 1_048_576f)
 }
