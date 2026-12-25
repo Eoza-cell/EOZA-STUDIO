@@ -1,17 +1,30 @@
 package com.eoza.studio
 
+import android.Manifest
+import android.content.Context
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,6 +34,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val Ink = Color(0xFF101018)
 private val Panel = Color(0xFF1B1B29)
@@ -32,13 +52,28 @@ private val Lime = Color(0xFFB7F36B)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { EOZAApp() }
+        setContent { EOZAApp(this) }
     }
 }
 
+private data class AudioTake(val file: File) {
+    val name: String get() = file.nameWithoutExtension
+    val sizeLabel: String get() = String.format(Locale.getDefault(), "%.1f MB", file.length() / 1_048_576f)
+}
+
+private fun recordingsDir(context: Context): File =
+    File(context.filesDir, "recordings").apply { mkdirs() }
+
+private fun loadTakes(context: Context): List<AudioTake> =
+    recordingsDir(context).listFiles()
+        ?.filter { it.isFile && (it.extension == "m4a" || it.extension == "mp3" || it.extension == "wav") }
+        ?.sortedByDescending { it.lastModified() }
+        ?.map { AudioTake(it) } ?: emptyList()
+
 @Composable
-fun EOZAApp() {
+fun EOZAApp(context: Context) {
     var page by remember { mutableStateOf("Accueil") }
+    var takes by remember { mutableStateOf(loadTakes(context)) }
     MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Violet, secondary = Cyan, tertiary = Pink)) {
         Scaffold(
             containerColor = Ink,
@@ -63,57 +98,196 @@ fun EOZAApp() {
             }
         ) { padding ->
             when (page) {
-                "Studio" -> StudioScreen(Modifier.padding(padding))
+                "Studio" -> StudioScreen(context, takes, { takes = loadTakes(context) }, Modifier.padding(padding))
                 "Effets" -> EffectsScreen(Modifier.padding(padding))
                 "Réglages" -> SettingsScreen(Modifier.padding(padding))
-                else -> HomeScreen(Modifier.padding(padding)) { page = "Studio" }
+                else -> HomeScreen(takes.size, Modifier.padding(padding)) { page = "Studio" }
             }
         }
     }
 }
 
 @Composable
-fun HomeScreen(modifier: Modifier = Modifier, openStudio: () -> Unit) {
+fun HomeScreen(takeCount: Int, modifier: Modifier = Modifier, openStudio: () -> Unit) {
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Spacer(Modifier.height(18.dp))
         Text("EOZA", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
         Text("STUDIO", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Black)
-        Text("Your sound. Your studio. Your rules.", color = Color.LightGray)
+        Text("Ton son. Ton studio. Tes règles.", color = Color.LightGray)
         Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Violet, Pink, Color(0xFF392C83))), RoundedCornerShape(24.dp)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("PRÊT À ENREGISTRER ?", color = Color.White, fontWeight = FontWeight.Bold)
-            Text("Lance une session et construis ton prochain morceau.", color = Color.White)
+            Text("Enregistre une prise vocale directement sur ton téléphone.", color = Color.White)
             Button(onClick = openStudio, colors = ButtonDefaults.buttonColors(containerColor = Ink)) {
                 Icon(Icons.Default.Mic, null)
                 Spacer(Modifier.width(8.dp))
                 Text("Ouvrir le studio")
             }
         }
-        Text("TES PROJETS", color = Color.LightGray, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-        InfoCard("Aucun projet pour le moment", "Tes morceaux apparaîtront ici.", Violet)
-        Text("ACCÈS RAPIDE", color = Color.LightGray, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            InfoCard("Enregistrer", "Nouvelle prise vocale", Cyan, Modifier.weight(1f))
-            InfoCard("Mes presets", "Couleurs vocales", Pink, Modifier.weight(1f))
-        }
+        Text("TES ENREGISTREMENTS", color = Color.LightGray, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        InfoCard("$takeCount prise(s) sauvegardée(s)", "Tes fichiers restent sur cet appareil.", Violet)
+        Text("PROCHAINE ÉTAPE", color = Color.LightGray, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        InfoCard("Multipiste & effets", "La base d'enregistrement est en cours de construction.", Cyan)
     }
 }
 
 @Composable
-fun StudioScreen(modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+fun StudioScreen(context: Context, takes: List<AudioTake>, refreshTakes: () -> Unit, modifier: Modifier = Modifier) {
+    var recording by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Prêt à enregistrer") }
+    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var currentFile by remember { mutableStateOf<File?>(null) }
+    var playingFile by remember { mutableStateOf<String?>(null) }
+    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun stopPlayback() {
+        try { player?.stop() } catch (_: Exception) {}
+        try { player?.release() } catch (_: Exception) {}
+        player = null
+        playingFile = null
+    }
+
+    fun startRecording() {
+        try {
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val output = File(recordingsDir(context), "EOZA_$stamp.m4a")
+            val newRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else MediaRecorder()
+            newRecorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            newRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            newRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            newRecorder.setAudioSamplingRate(44100)
+            newRecorder.setAudioEncodingBitRate(128000)
+            newRecorder.setOutputFile(output.absolutePath)
+            newRecorder.prepare()
+            newRecorder.start()
+            recorder = newRecorder
+            currentFile = output
+            recording = true
+            status = "Enregistrement en cours…"
+        } catch (e: Exception) {
+            recorder?.release()
+            recorder = null
+            recording = false
+            status = "Erreur micro : ${e.localizedMessage ?: "impossible de démarrer"}"
+        }
+    }
+
+    fun stopRecording() {
+        try {
+            recorder?.stop()
+            status = "Prise sauvegardée"
+        } catch (_: Exception) {
+            currentFile?.delete()
+            status = "Prise trop courte, recommence"
+        } finally {
+            recorder?.release()
+            recorder = null
+            currentFile = null
+            recording = false
+            refreshTakes()
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startRecording() else status = "Autorise le micro pour enregistrer."
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val name = "IMPORT_${System.currentTimeMillis()}_${uri.lastPathSegment?.substringAfterLast('/')?.take(30) ?: "audio"}"
+                        val target = File(recordingsDir(context), if (name.contains('.')) name else "$name.audio")
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            target.outputStream().use { output -> input.copyTo(output) }
+                        } ?: error("Fichier inaccessible")
+                    }
+                    refreshTakes()
+                    status = "Audio importé dans tes prises"
+                } catch (e: Exception) {
+                    status = "Import impossible : ${e.localizedMessage}"
+                }
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            try { recorder?.stop() } catch (_: Exception) {}
+            try { recorder?.release() } catch (_: Exception) {}
+            try { player?.release() } catch (_: Exception) {}
+        }
+    }
+
+    Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("STUDIO", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-        Text("Nouvelle session", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("TIMELINE", color = Color.LightGray, fontWeight = FontWeight.Bold)
-            Track("INSTRUMENTAL", Violet)
-            Track("VOIX PRINCIPALE", Cyan)
-            Track("DOUBLAGE / AD-LIBS", Pink)
+        Text("Session vocale", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("ENREGISTREMENT", color = Color.LightGray, fontWeight = FontWeight.Bold)
+            Box(Modifier.fillMaxWidth().height(64.dp).background(Color(0xFF252538), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                Text(if (recording) "●  REC" else "●  ●  ●  ●  ●  ●  ●  ●", color = if (recording) Pink else Cyan, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            }
+            Text(status, color = if (recording) Pink else Color.LightGray, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = {
+                        if (recording) stopRecording()
+                        else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = if (recording) Pink else Violet)
+                ) {
+                    Icon(if (recording) Icons.Default.Stop else Icons.Default.Mic, null)
+                    Text(if (recording) " Arrêter" else " Enregistrer")
+                }
+                OutlinedButton(
+                    onClick = { importLauncher.launch(arrayOf("audio/*")) },
+                    modifier = Modifier.weight(1f),
+                    enabled = !recording
+                ) { Text("Importer audio") }
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = {}, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Mic, null); Text(" Enregistrer") }
-            OutlinedButton(onClick = {}, modifier = Modifier.weight(1f)) { Text("Importer audio") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("MES FICHIERS AUDIO", color = Color.LightGray, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+            Text("${takes.size} fichier(s)", color = Color.Gray, fontSize = 12.sp)
         }
-        Text("Prototype : les commandes audio seront connectées au moteur natif dans le prochain jalon.", color = Color.Gray, fontSize = 12.sp)
+        if (takes.isEmpty()) {
+            InfoCard("Aucune prise pour le moment", "Appuie sur Enregistrer pour créer ta première voix.", Cyan)
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                items(takes, key = { it.file.absolutePath }) { take ->
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(take.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(take.sizeLabel, color = Color.Gray, fontSize = 11.sp)
+                            }
+                            IconButton(onClick = {
+                                if (playingFile == take.file.absolutePath) {
+                                    stopPlayback()
+                                } else {
+                                    stopPlayback()
+                                    try {
+                                        player = MediaPlayer().apply {
+                                            setDataSource(take.file.absolutePath)
+                                            setOnCompletionListener { stopPlayback() }
+                                            prepare()
+                                            start()
+                                        }
+                                        playingFile = take.file.absolutePath
+                                    } catch (e: Exception) {
+                                        stopPlayback()
+                                        status = "Lecture impossible pour ce fichier"
+                                    }
+                                }
+                            }) {
+                                Icon(if (playingFile == take.file.absolutePath) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Lire", tint = Cyan)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -122,11 +296,11 @@ fun EffectsScreen(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("VOCAL FX", color = Pink, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
         Text("Ta couleur vocale", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-        InfoCard("Correction de tonalité", "Mode naturel et robotique", Cyan)
-        InfoCard("Égaliseur", "Graves • Médiums • Aigus", Violet)
-        InfoCard("Reverb & Delay", "Espace et profondeur", Pink)
-        InfoCard("Compression", "Contrôle dynamique", Lime)
-        Text("Les effets affichés sont des modules prévus, pas encore des traitements audio actifs.", color = Color.Gray, fontSize = 12.sp)
+        InfoCard("Correction de tonalité", "Mode naturel et robotique — à connecter au moteur DSP", Cyan)
+        InfoCard("Égaliseur", "Graves • Médiums • Aigus — module à venir", Violet)
+        InfoCard("Reverb & Delay", "Espace et profondeur — module à venir", Pink)
+        InfoCard("Compression", "Contrôle dynamique — module à venir", Lime)
+        Text("Les effets ne modifient pas encore le son. La priorité actuelle est une capture vocale fiable.", color = Color.Gray, fontSize = 12.sp)
     }
 }
 
@@ -135,22 +309,10 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("RÉGLAGES", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
         Text("Performance & audio", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        InfoCard("Mode économie", "Réduire la charge CPU sur les téléphones modestes", Lime)
-        InfoCard("Qualité d'enregistrement", "Fréquence et format audio", Violet)
-        InfoCard("Sauvegarde locale", "Projets stockés sur l'appareil", Cyan)
-        InfoCard("Services connectés", "Facultatifs et désactivables", Pink)
-    }
-}
-
-@Composable
-fun Track(label: String, color: Color) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        Row(Modifier.fillMaxWidth().height(30.dp).background(color.copy(alpha = .12f), RoundedCornerShape(7.dp)).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-            repeat(28) { i ->
-                Box(Modifier.weight(1f).fillMaxHeight(if (i % 4 == 0) .9f else if (i % 3 == 0) .4f else .65f).background(color.copy(alpha = .8f), RoundedCornerShape(2.dp)))
-            }
-        }
+        InfoCard("Mode économie", "Optimisation CPU prévue pour les téléphones modestes", Lime)
+        InfoCard("Qualité d'enregistrement", "AAC • 44,1 kHz • 128 kbit/s", Violet)
+        InfoCard("Sauvegarde locale", "Les prises sont conservées dans le stockage privé de l'application.", Cyan)
+        InfoCard("Services connectés", "Aucun compte ni connexion requis pour enregistrer.", Pink)
     }
 }
 
