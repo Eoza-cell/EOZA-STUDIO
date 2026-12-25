@@ -18,6 +18,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
@@ -42,8 +45,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Ink = Color(0xFF101018)
-private val Panel = Color(0xFF1B1B29)
+private val Ink = Color(0xFF030305)
+private val Panel = Color(0xFF0D0D12)
 private val Violet = Color(0xFF9B5CFF)
 private val Cyan = Color(0xFF36D9E8)
 private val Pink = Color(0xFFFF4FA3)
@@ -74,11 +77,11 @@ private fun loadTakes(context: Context): List<AudioTake> =
 fun EOZAApp(context: Context) {
     var page by remember { mutableStateOf("Accueil") }
     var takes by remember { mutableStateOf(loadTakes(context)) }
-    MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Violet, secondary = Cyan, tertiary = Pink)) {
+    MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, surfaceVariant = Color(0xFF15151D), primary = Violet, secondary = Cyan, tertiary = Pink, onBackground = Color.White, onSurface = Color.White)) {
         Scaffold(
             containerColor = Ink,
             bottomBar = {
-                NavigationBar(containerColor = Panel) {
+                NavigationBar(containerColor = Color(0xFF08080C), contentColor = Color.White) {
                     listOf("Accueil", "Studio", "Effets", "Réglages").forEach { item ->
                         NavigationBarItem(
                             selected = page == item,
@@ -91,7 +94,8 @@ fun EOZAApp(context: Context) {
                                     else -> Icons.Default.Home
                                 }, contentDescription = item)
                             },
-                            label = { Text(item) }
+                            label = { Text(item) },
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF20202C), unselectedIconColor = Color(0xFF777783), unselectedTextColor = Color(0xFF777783))
                         )
                     }
                 }
@@ -113,7 +117,11 @@ fun HomeScreen(takeCount: Int, modifier: Modifier = Modifier, openStudio: () -> 
         Spacer(Modifier.height(18.dp))
         Text("EOZA", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
         Text("STUDIO", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Black)
-        Text("Ton son. Ton studio. Tes règles.", color = Color.LightGray)
+        Text("Ton son. Ton studio. Tes règles.", color = Color(0xFF9B9BA8))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Waves, contentDescription = null, tint = Violet, modifier = Modifier.size(16.dp))
+            Text("OFFLINE AUDIO WORKSPACE", color = Color(0xFF777783), fontSize = 10.sp, letterSpacing = 1.5.sp)
+        }
         Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Violet, Pink, Color(0xFF392C83))), RoundedCornerShape(24.dp)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("PRÊT À ENREGISTRER ?", color = Color.White, fontWeight = FontWeight.Bold)
             Text("Enregistre une prise vocale directement sur ton téléphone.", color = Color.White)
@@ -123,7 +131,11 @@ fun HomeScreen(takeCount: Int, modifier: Modifier = Modifier, openStudio: () -> 
                 Text("Ouvrir le studio")
             }
         }
-        Text("TES ENREGISTREMENTS", color = Color.LightGray, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.FolderOpen, contentDescription = null, tint = Cyan)
+            Spacer(Modifier.width(8.dp))
+            Text("TES ENREGISTREMENTS", color = Color.LightGray, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        }
         InfoCard("$takeCount prise(s) sauvegardée(s)", "Tes fichiers restent sur cet appareil.", Violet)
         Text("PROCHAINE ÉTAPE", color = Color.LightGray, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
         InfoCard("Multipiste & effets", "La base d'enregistrement est en cours de construction.", Cyan)
@@ -220,11 +232,15 @@ fun StudioScreen(context: Context, takes: List<AudioTake>, refreshTakes: () -> U
     }
 
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("STUDIO", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Headphones, contentDescription = null, tint = Cyan)
+            Spacer(Modifier.width(8.dp))
+            Text("EOZA / STUDIO", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+        }
         Text("Session vocale", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("ENREGISTREMENT", color = Color.LightGray, fontWeight = FontWeight.Bold)
-            Box(Modifier.fillMaxWidth().height(64.dp).background(Color(0xFF252538), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(64.dp).background(Color(0xFF111118), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
                 Text(if (recording) "●  REC" else "●  ●  ●  ●  ●  ●  ●  ●", color = if (recording) Pink else Cyan, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             }
             Text(status, color = if (recording) Pink else Color.LightGray, fontSize = 13.sp)
@@ -294,7 +310,11 @@ fun StudioScreen(context: Context, takes: List<AudioTake>, refreshTakes: () -> U
 @Composable
 fun EffectsScreen(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("VOCAL FX", color = Pink, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Pink)
+            Spacer(Modifier.width(8.dp))
+            Text("EOZA / VOCAL FX", color = Pink, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+        }
         Text("Ta couleur vocale", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
         InfoCard("Correction de tonalité", "Mode naturel et robotique — à connecter au moteur DSP", Cyan)
         InfoCard("Égaliseur", "Graves • Médiums • Aigus — module à venir", Violet)
@@ -307,7 +327,7 @@ fun EffectsScreen(modifier: Modifier = Modifier) {
 @Composable
 fun SettingsScreen(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("RÉGLAGES", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+        Text("EOZA / CONFIGURATION", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
         Text("Performance & audio", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         InfoCard("Mode économie", "Optimisation CPU prévue pour les téléphones modestes", Lime)
         InfoCard("Qualité d'enregistrement", "AAC • 44,1 kHz • 128 kbit/s", Violet)
